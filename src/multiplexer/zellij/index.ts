@@ -39,6 +39,7 @@ export class ZellijMultiplexer implements Multiplexer {
   private agentTabId: string | null = null;
   private firstPaneId: string | null = null;
   private firstPaneUsed = false;
+  private anchorPaneId: string | null = null;
   private parentTabId: string | null = null;
   private readonly parentPaneId = process.env.ZELLIJ_PANE_ID;
   private readonly paneDirection: ZellijPaneDirection | null;
@@ -107,6 +108,8 @@ export class ZellijMultiplexer implements Multiplexer {
         );
         if (success) {
           this.firstPaneUsed = true;
+          // The first pane becomes the anchor that subsequent panes split from
+          this.setAnchor(this.firstPaneId);
           return { success: true, paneId: this.firstPaneId };
         }
         // fall through to createPaneInAgentTab on failure
@@ -140,6 +143,10 @@ export class ZellijMultiplexer implements Multiplexer {
     const paneName = description.slice(0, 30).replace(/"/g, '\\"');
     const targetTabId = await this.getParentTabId(zellij);
 
+    // Focus the anchor pane before splitting so subsequent panes stack off
+    // the first child instead of the last-created pane.
+    await this.focusAnchor(zellij);
+
     const args = [
       'action',
       'new-pane',
@@ -164,6 +171,7 @@ export class ZellijMultiplexer implements Multiplexer {
     const paneId = stdout.trim();
 
     if (exitCode === 0 && paneId?.startsWith('terminal_')) {
+      this.setAnchor(paneId);
       return { success: true, paneId };
     }
     return { success: false };
@@ -188,6 +196,8 @@ export class ZellijMultiplexer implements Multiplexer {
 
     if (inAgentTab) {
       // Already in agent tab, create pane directly
+      await this.focusAnchor(zellij);
+
       const args = [
         'action',
         'new-pane',
@@ -212,6 +222,7 @@ export class ZellijMultiplexer implements Multiplexer {
 
       // Accept success if exit code is 0 and we got a valid pane ID
       if (exitCode === 0 && paneId?.startsWith('terminal_')) {
+        this.setAnchor(paneId);
         return { success: true, paneId };
       }
       return { success: false };
@@ -229,6 +240,9 @@ export class ZellijMultiplexer implements Multiplexer {
       stdout: 'ignore',
       stderr: 'ignore',
     }).exited;
+
+    // Focus the anchor pane so subsequent panes stack off the first child
+    await this.focusAnchor(zellij);
 
     // Create pane
     const args = [
@@ -266,6 +280,7 @@ export class ZellijMultiplexer implements Multiplexer {
 
     // Accept success if exit code is 0 and we got a valid pane ID
     if (exitCode === 0 && paneId?.startsWith('terminal_')) {
+      this.setAnchor(paneId);
       return { success: true, paneId };
     }
     return { success: false };
@@ -513,7 +528,15 @@ export class ZellijMultiplexer implements Multiplexer {
       );
 
       const exitCode = await proc.exited;
-      return exitCode === 0 || exitCode === 1;
+      if (exitCode === 0 || exitCode === 1) {
+        // Reset the anchor when the anchor pane is closed, so the next
+        // spawn becomes a new first child (re-anchored from the parent).
+        if (paneId === this.anchorPaneId) {
+          this.anchorPaneId = null;
+        }
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }
@@ -529,7 +552,43 @@ export class ZellijMultiplexer implements Multiplexer {
   }
 
   private directionArgs(): string[] {
-    return this.paneDirection ? ['--direction', this.paneDirection] : [];
+    if (this.paneDirection === null) return [];
+    const direction =
+      this.anchorPaneId !== null
+        ? this.perpendicularDirection()
+        : this.paneDirection;
+    return ['--direction', direction];
+  }
+
+  private perpendicularDirection(): ZellijPaneDirection {
+    return this.paneDirection === 'right' ? 'down' : 'right';
+  }
+
+  /**
+   * Focus the anchor pane before splitting. Zellij's `new-pane` always
+   * splits the currently focused pane (no `--from-pane-id` option), so to
+   * make subsequent panes stack off the first child we must focus it first.
+   * Skipped for native layouts (paneDirection === null) and before the
+   * first child is established.
+   */
+  private async focusAnchor(zellij: string): Promise<void> {
+    if (this.paneDirection !== null && this.anchorPaneId) {
+      await crossSpawn(
+        [zellij, 'action', 'focus-pane', '--pane-id', this.anchorPaneId],
+        { stdout: 'ignore', stderr: 'ignore' },
+      ).exited;
+    }
+  }
+
+  /**
+   * Record the anchor pane on the first successful child spawn. Only the
+   * first child becomes the anchor; subsequent children keep it unchanged.
+   * Skipped for native layouts (paneDirection === null).
+   */
+  private setAnchor(paneId: string): void {
+    if (this.paneDirection !== null && this.anchorPaneId === null) {
+      this.anchorPaneId = paneId;
+    }
   }
 
   private tabIdArgs(tabId: string | null): string[] {
