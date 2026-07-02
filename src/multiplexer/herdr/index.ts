@@ -34,6 +34,7 @@ export class HerdrMultiplexer implements Multiplexer {
   private hasChecked = false;
   private readonly parentPaneId = process.env.HERDR_PANE_ID;
   private readonly paneDirection: HerdrPaneDirection;
+  private anchorPaneId: string | null = null;
 
   constructor(layout: MultiplexerLayout = 'main-vertical', mainPaneSize = 60) {
     // Herdr does not support exact main pane sizing like tmux.
@@ -69,14 +70,26 @@ export class HerdrMultiplexer implements Multiplexer {
     }
 
     try {
-      // 1. Split the parent pane to create a new one
+      // First subagent splits from the parent pane in the configured
+      // direction (e.g. right for main-vertical). Subsequent subagents
+      // split from the first subagent's pane in the perpendicular
+      // direction (e.g. down), stacking panes in a column.
+      const isFirstChild = this.anchorPaneId === null;
+      const splitPaneId = isFirstChild ? this.parentPaneId : this.anchorPaneId;
+      const direction: HerdrPaneDirection = isFirstChild
+        ? this.paneDirection
+        : this.paneDirection === 'right'
+          ? 'down'
+          : 'right';
+
+      // 1. Split the pane to create a new one
       const splitArgs = [
         herdr,
         'pane',
         'split',
-        ...this.targetPaneArg(),
+        ...(splitPaneId ? [splitPaneId] : ['--current']),
         '--direction',
-        this.paneDirection,
+        direction,
         '--cwd',
         directory,
         '--no-focus',
@@ -144,6 +157,11 @@ export class HerdrMultiplexer implements Multiplexer {
       }
 
       log('[herdr] spawnPane: SUCCESS', { paneId });
+
+      if (isFirstChild) {
+        this.anchorPaneId = paneId;
+      }
+
       return { success: true, paneId };
     } catch (err) {
       log('[herdr] spawnPane: exception', { error: String(err) });
@@ -184,6 +202,9 @@ export class HerdrMultiplexer implements Multiplexer {
       log('[herdr] closePane: result', { exitCode, stderr: stderr.trim() });
 
       if (exitCode === 0 || exitCode === 1) {
+        if (paneId === this.anchorPaneId) {
+          this.anchorPaneId = null;
+        }
         return true;
       }
 
@@ -205,10 +226,6 @@ export class HerdrMultiplexer implements Multiplexer {
     // No-op for herdr. Herdr does not support tmux-like exact main pane
     // sizing/rebalancing; layout is applied to future pane creation by
     // mapping configured layouts to pane split directions.
-  }
-
-  private targetPaneArg(): string[] {
-    return this.parentPaneId ? [this.parentPaneId] : ['--current'];
   }
 
   private async getBinary(): Promise<string | null> {
