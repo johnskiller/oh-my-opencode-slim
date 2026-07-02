@@ -9,12 +9,14 @@ describe('multiplexer factory', () => {
   const originalTmuxPane = process.env.TMUX_PANE;
   const originalHerdrEnv = process.env.HERDR_ENV;
   const originalHerdrPaneId = process.env.HERDR_PANE_ID;
+  const originalSupacodeSurfaceId = process.env.SUPACODE_SURFACE_ID;
 
   afterEach(() => {
     process.env.TMUX = originalTmux;
     process.env.TMUX_PANE = originalTmuxPane;
     process.env.HERDR_ENV = originalHerdrEnv;
     process.env.HERDR_PANE_ID = originalHerdrPaneId;
+    process.env.SUPACODE_SURFACE_ID = originalSupacodeSurfaceId;
   });
 
   test('returns a fresh tmux instance per call', async () => {
@@ -130,5 +132,41 @@ describe('multiplexer factory', () => {
 
     expect(multiplexer).not.toBeNull();
     expect(multiplexer?.type).toBe('herdr');
+  });
+
+  test('returns a supacode instance when type is supacode', async () => {
+    process.env.SUPACODE_SURFACE_ID = 'surface-uuid-1';
+
+    const { getMultiplexer } = await importFreshFactory('supacode-explicit');
+
+    const multiplexer = getMultiplexer({
+      type: 'supacode',
+      layout: 'main-vertical',
+      main_pane_size: 60,
+      zellij_pane_mode: 'agent-tab',
+    });
+
+    expect(multiplexer).not.toBeNull();
+    expect(multiplexer?.type).toBe('supacode');
+  });
+
+  test('auto-detects supacode when SUPACODE_SURFACE_ID is set', async () => {
+    delete process.env.TMUX;
+    delete process.env.TMUX_PANE;
+    delete process.env.HERDR_ENV;
+    delete process.env.HERDR_PANE_ID;
+    process.env.SUPACODE_SURFACE_ID = 'surface-uuid-1';
+
+    const { getMultiplexer } = await importFreshFactory('auto-supacode');
+
+    const multiplexer = getMultiplexer({
+      type: 'auto',
+      layout: 'main-vertical',
+      main_pane_size: 60,
+      zellij_pane_mode: 'agent-tab',
+    });
+
+    expect(multiplexer).not.toBeNull();
+    expect(multiplexer?.type).toBe('supacode');
   });
 });

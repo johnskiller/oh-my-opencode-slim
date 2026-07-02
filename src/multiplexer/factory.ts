@@ -5,6 +5,7 @@
 import type { MultiplexerConfig, MultiplexerType } from '../config/schema';
 import { log } from '../utils/logger';
 import { HerdrMultiplexer } from './herdr';
+import { SupacodeMultiplexer } from './supacode';
 import { TmuxMultiplexer } from './tmux';
 import type { Multiplexer } from './types';
 import { ZellijMultiplexer } from './zellij';
@@ -44,6 +45,13 @@ export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
       multiplexer = new HerdrMultiplexer(config.layout, config.main_pane_size);
       actualType = 'herdr';
       break;
+    case 'supacode':
+      multiplexer = new SupacodeMultiplexer(
+        config.layout,
+        config.main_pane_size,
+      );
+      actualType = 'supacode';
+      break;
     case 'auto': {
       // Auto-detect based on environment variables only
       // Note: Does NOT fall back to binary availability checks
@@ -63,6 +71,12 @@ export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
           config.main_pane_size,
         );
         actualType = 'herdr';
+      } else if (process.env.SUPACODE_SURFACE_ID) {
+        multiplexer = new SupacodeMultiplexer(
+          config.layout,
+          config.main_pane_size,
+        );
+        actualType = 'supacode';
       } else {
         // Not inside any session, disable multiplexer
         log('[multiplexer] auto: not inside any session, disabling');
@@ -91,7 +105,12 @@ export function clearMultiplexerCache(): void {
  * Get the effective multiplexer type for auto mode
  * Returns the actual type that would be used (tmux/zellij/herdr/none)
  */
-export function getAutoMultiplexerType(): 'tmux' | 'zellij' | 'herdr' | 'none' {
+export function getAutoMultiplexerType():
+  | 'tmux'
+  | 'zellij'
+  | 'herdr'
+  | 'supacode'
+  | 'none' {
   if (process.env.TMUX) {
     return 'tmux';
   }
@@ -100,6 +119,9 @@ export function getAutoMultiplexerType(): 'tmux' | 'zellij' | 'herdr' | 'none' {
   }
   if (process.env.HERDR_ENV || process.env.HERDR_PANE_ID) {
     return 'herdr';
+  }
+  if (process.env.SUPACODE_SURFACE_ID) {
+    return 'supacode';
   }
   return 'none';
 }
