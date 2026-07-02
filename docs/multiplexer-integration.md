@@ -227,13 +227,30 @@ For Herdr:
 
 For Supacode:
 
-| Layout | Supacode behavior |
-|--------|-------------------|
-| `main-vertical` | First subagent pane to the right; subsequent panes stack below in the right column |
-| `main-horizontal` | First subagent pane below; subsequent panes stack to the right in the bottom row |
-| `even-horizontal` | Same as `main-vertical` |
-| `even-vertical` | Same as `main-horizontal` |
-| `tiled` | Same as `main-vertical` |
+Supacode uses an **anchor pane** layout: the first subagent surface splits
+from the parent in the configured direction (e.g. horizontal). Subsequent
+subagent surfaces split from the first surface (the anchor) in the
+perpendicular direction (e.g. vertical), stacking in a column beside the
+parent. When the anchor surface is closed, the next spawn re-anchors from
+the parent.
+
+```
+┌──────────┬──────────┐
+│          │  1st pane│
+│  parent  ├──────────┤
+│          │  2nd pane│
+│          ├──────────┤
+│          │  3rd pane│
+└──────────┴──────────┘
+```
+
+| Layout | First pane | Subsequent panes |
+|--------|------------|------------------|
+| `main-vertical` | Horizontal split from parent | Vertical split from anchor |
+| `main-horizontal` | Vertical split from parent | Horizontal split from anchor |
+| `even-horizontal` | Horizontal split from parent | Vertical split from anchor |
+| `even-vertical` | Vertical split from parent | Horizontal split from anchor |
+| `tiled` | Horizontal split from parent | Vertical split from anchor |
 
 **Example: wide-screen layout**
 
