@@ -366,6 +366,148 @@ describe('HerdrMultiplexer', () => {
     expect(splitCommand?.[directionArgIndex + 1]).toBe('down');
   });
 
+  test('subsequent panes split from anchor in perpendicular direction', async () => {
+    const { HerdrMultiplexer } = await importFreshHerdr();
+    const herdr = new HerdrMultiplexer('main-vertical', 60);
+
+    // Mock: return different pane IDs for each split call
+    let splitCount = 0;
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/herdr\n');
+      }
+      if (command.includes('split')) {
+        splitCount++;
+        return createSpawnResult(
+          0,
+          `${createSplitResponse(`w1:p${splitCount + 1}`)}\n`,
+        );
+      }
+      return createSpawnResult();
+    });
+
+    // First subagent — should split from parent (w1:p1) going right
+    const result1 = await herdr.spawnPane(
+      'session-1',
+      'Worker 1',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result1).toEqual({ success: true, paneId: 'w1:p2' });
+
+    // Second subagent — should split from anchor (w1:p2) going down
+    const result2 = await herdr.spawnPane(
+      'session-2',
+      'Worker 2',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result2).toEqual({ success: true, paneId: 'w1:p3' });
+
+    // Third subagent — should also split from anchor (w1:p2) going down
+    const result3 = await herdr.spawnPane(
+      'session-3',
+      'Worker 3',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result3).toEqual({ success: true, paneId: 'w1:p4' });
+
+    const splitCommands = commands().filter((cmd) => cmd.includes('split'));
+
+    // First split: from parent w1:p1, direction right
+    expect(splitCommands[0]).toContain('w1:p1');
+    expect(splitCommands[0][splitCommands[0].indexOf('--direction') + 1]).toBe(
+      'right',
+    );
+
+    // Second split: from anchor w1:p2, direction down (perpendicular)
+    expect(splitCommands[1]).toContain('w1:p2');
+    expect(splitCommands[1][splitCommands[1].indexOf('--direction') + 1]).toBe(
+      'down',
+    );
+
+    // Third split: from anchor w1:p2, direction down (perpendicular)
+    expect(splitCommands[2]).toContain('w1:p2');
+    expect(splitCommands[2][splitCommands[2].indexOf('--direction') + 1]).toBe(
+      'down',
+    );
+  });
+
+  test('closing anchor pane resets anchor for next spawn', async () => {
+    const { HerdrMultiplexer } = await importFreshHerdr();
+    const herdr = new HerdrMultiplexer('main-vertical', 60);
+
+    let splitCount = 0;
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/herdr\n');
+      }
+      if (command.includes('split')) {
+        splitCount++;
+        return createSpawnResult(
+          0,
+          `${createSplitResponse(`w1:p${splitCount + 1}`)}\n`,
+        );
+      }
+      return createSpawnResult();
+    });
+
+    // Spawn first child (becomes anchor)
+    await herdr.spawnPane('s1', 'W1', 'http://localhost:4096', '/repo');
+    // Close the anchor
+    await herdr.closePane('w1:p2');
+    // Next spawn should be treated as first child again (from parent)
+    const result = await herdr.spawnPane(
+      's2',
+      'W2',
+      'http://localhost:4096',
+      '/repo',
+    );
+
+    expect(result).toEqual({ success: true, paneId: 'w1:p3' });
+
+    const splitCommands = commands().filter((cmd) => cmd.includes('split'));
+    // Second split (after anchor reset) should be from parent again
+    expect(splitCommands[1]).toContain('w1:p1');
+    expect(splitCommands[1][splitCommands[1].indexOf('--direction') + 1]).toBe(
+      'right',
+    );
+  });
+
+  test('main-horizontal layout: subsequent panes split right from anchor', async () => {
+    const { HerdrMultiplexer } = await importFreshHerdr();
+    const herdr = new HerdrMultiplexer('main-horizontal', 60);
+
+    let splitCount = 0;
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/herdr\n');
+      }
+      if (command.includes('split')) {
+        splitCount++;
+        return createSpawnResult(
+          0,
+          `${createSplitResponse(`w1:p${splitCount + 1}`)}\n`,
+        );
+      }
+      return createSpawnResult();
+    });
+
+    await herdr.spawnPane('s1', 'W1', 'http://localhost:4096', '/repo');
+    await herdr.spawnPane('s2', 'W2', 'http://localhost:4096', '/repo');
+
+    const splitCommands = commands().filter((cmd) => cmd.includes('split'));
+    // First: from parent, direction down
+    expect(splitCommands[0][splitCommands[0].indexOf('--direction') + 1]).toBe(
+      'down',
+    );
+    // Second: from anchor, direction right (perpendicular to down)
+    expect(splitCommands[1][splitCommands[1].indexOf('--direction') + 1]).toBe(
+      'right',
+    );
+  });
+
   test('even-vertical layout opens panes down', async () => {
     const { HerdrMultiplexer } = await importFreshHerdr();
     const herdr = new HerdrMultiplexer('even-vertical', 60);
