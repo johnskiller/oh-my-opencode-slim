@@ -31,6 +31,7 @@ export class SupacodeMultiplexer implements Multiplexer {
     ? stripAnsi(process.env.SUPACODE_TAB_ID)
     : undefined;
   private readonly paneDirection: SupacodeDirection;
+  private anchorSurfaceId: string | null = null;
 
   constructor(layout: MultiplexerLayout = 'main-vertical', mainPaneSize = 60) {
     // Supacode does not support exact main pane sizing like tmux.
@@ -78,12 +79,26 @@ export class SupacodeMultiplexer implements Multiplexer {
     }
 
     try {
-      // Split surface and run opencode attach in one command
+      // Split surface and run opencode attach in one command.
+      // First subagent splits from the parent surface in the configured
+      // direction (e.g. right for main-vertical). Subsequent subagents
+      // split from the first subagent's surface in the perpendicular
+      // direction (e.g. down), stacking panes in a column.
       const opencodeCmd = buildOpencodeAttachCommand(
         sessionId,
         serverUrl,
         directory,
       );
+
+      const isFirstChild = this.anchorSurfaceId === null;
+      const splitSurfaceId = (
+        isFirstChild ? this.parentSurfaceId : this.anchorSurfaceId
+      ) as string;
+      const direction: SupacodeDirection = isFirstChild
+        ? this.paneDirection
+        : this.paneDirection === 'h'
+          ? 'v'
+          : 'h';
 
       const splitArgs = [
         supacode,
@@ -92,9 +107,9 @@ export class SupacodeMultiplexer implements Multiplexer {
         '-t',
         this.tabId,
         '-s',
-        this.parentSurfaceId,
+        splitSurfaceId,
         '-d',
-        this.paneDirection,
+        direction,
         '-i',
         opencodeCmd,
       ];
@@ -128,6 +143,11 @@ export class SupacodeMultiplexer implements Multiplexer {
       }
 
       log('[supacode] spawnPane: SUCCESS', { surfaceId });
+
+      if (isFirstChild) {
+        this.anchorSurfaceId = surfaceId;
+      }
+
       return { success: true, paneId: surfaceId };
     } catch (err) {
       log('[supacode] spawnPane: exception', { error: String(err) });
@@ -163,6 +183,10 @@ export class SupacodeMultiplexer implements Multiplexer {
         exitCode,
         stderr: stderr.trim(),
       });
+
+      if (paneId === this.anchorSurfaceId) {
+        this.anchorSurfaceId = null;
+      }
 
       if (exitCode === 0 || exitCode === 1) {
         return true;

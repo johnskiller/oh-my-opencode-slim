@@ -7,6 +7,7 @@ async function importFreshFactory(suffix: string) {
 describe('multiplexer factory', () => {
   const originalTmux = process.env.TMUX;
   const originalTmuxPane = process.env.TMUX_PANE;
+  const originalZellij = process.env.ZELLIJ;
   const originalHerdrEnv = process.env.HERDR_ENV;
   const originalHerdrPaneId = process.env.HERDR_PANE_ID;
   const originalSupacodeSurfaceId = process.env.SUPACODE_SURFACE_ID;
@@ -14,6 +15,7 @@ describe('multiplexer factory', () => {
   afterEach(() => {
     process.env.TMUX = originalTmux;
     process.env.TMUX_PANE = originalTmuxPane;
+    process.env.ZELLIJ = originalZellij;
     process.env.HERDR_ENV = originalHerdrEnv;
     process.env.HERDR_PANE_ID = originalHerdrPaneId;
     process.env.SUPACODE_SURFACE_ID = originalSupacodeSurfaceId;
@@ -99,6 +101,7 @@ describe('multiplexer factory', () => {
   test('auto-detects herdr when HERDR_ENV is set', async () => {
     delete process.env.TMUX;
     delete process.env.TMUX_PANE;
+    delete process.env.ZELLIJ;
     process.env.HERDR_ENV = '1';
     process.env.HERDR_PANE_ID = 'w1:p1';
 
@@ -118,6 +121,7 @@ describe('multiplexer factory', () => {
   test('auto-detects herdr when only HERDR_PANE_ID is set', async () => {
     delete process.env.TMUX;
     delete process.env.TMUX_PANE;
+    delete process.env.ZELLIJ;
     delete process.env.HERDR_ENV;
     process.env.HERDR_PANE_ID = 'w1:p1';
 
@@ -153,6 +157,7 @@ describe('multiplexer factory', () => {
   test('auto-detects supacode when SUPACODE_SURFACE_ID is set', async () => {
     delete process.env.TMUX;
     delete process.env.TMUX_PANE;
+    delete process.env.ZELLIJ;
     delete process.env.HERDR_ENV;
     delete process.env.HERDR_PANE_ID;
     process.env.SUPACODE_SURFACE_ID = 'surface-uuid-1';

@@ -363,6 +363,80 @@ describe('SupacodeMultiplexer', () => {
     expect(splitCommand?.[directionIndex + 1]).toBe('h');
   });
 
+  test('first subagent splits from parent, second splits from anchor', async () => {
+    const { SupacodeMultiplexer } = await importFreshSupacode();
+    const supacode = new SupacodeMultiplexer('main-vertical', 60);
+
+    const SECOND_SURFACE_ID = '22222222-3333-4444-5555-666666666666';
+
+    // First spawn — should split from parent surface with h (right)
+    await supacode.spawnPane(
+      'session-1',
+      'Agent 1',
+      'http://localhost:4096',
+      '/repo',
+    );
+
+    // Second spawn — mock returns a different surface ID
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/supacode\n');
+      }
+      if (command.includes('split')) {
+        return createSpawnResult(0, `${SECOND_SURFACE_ID}\n`);
+      }
+      return createSpawnResult();
+    });
+
+    await supacode.spawnPane(
+      'session-2',
+      'Agent 2',
+      'http://localhost:4096',
+      '/repo',
+    );
+
+    const splitCommands = commands().filter((c) => c.includes('split'));
+
+    // First split: from parent surface, direction h
+    expect(splitCommands[0]).toContain(TEST_SURFACE_ID);
+    expect(splitCommands[0][splitCommands[0].indexOf('-d') + 1]).toBe('h');
+
+    // Second split: from first subagent surface (NEW_SURFACE_ID), direction v
+    expect(splitCommands[1]).toContain(NEW_SURFACE_ID);
+    expect(splitCommands[1][splitCommands[1].indexOf('-d') + 1]).toBe('v');
+  });
+
+  test('closing anchor surface resets anchor for next spawn', async () => {
+    const { SupacodeMultiplexer } = await importFreshSupacode();
+    const supacode = new SupacodeMultiplexer('main-vertical', 60);
+
+    // First spawn — creates anchor
+    await supacode.spawnPane(
+      'session-1',
+      'Agent 1',
+      'http://localhost:4096',
+      '/repo',
+    );
+
+    // Close the anchor surface
+    await supacode.closePane(NEW_SURFACE_ID);
+
+    crossSpawnMock.mockClear();
+
+    // Next spawn should split from parent again (anchor was reset)
+    await supacode.spawnPane(
+      'session-2',
+      'Agent 2',
+      'http://localhost:4096',
+      '/repo',
+    );
+
+    const splitCommand = commands().find((c) => c.includes('split'));
+    expect(splitCommand).toContain(TEST_SURFACE_ID);
+    const dirIdx = splitCommand?.indexOf('-d') ?? -1;
+    expect(splitCommand?.[dirIdx + 1]).toBe('h');
+  });
+
   test('isInsideSession returns true when SUPACODE_SURFACE_ID is set', async () => {
     const { SupacodeMultiplexer } = await importFreshSupacode();
     const supacode = new SupacodeMultiplexer('main-vertical', 60);

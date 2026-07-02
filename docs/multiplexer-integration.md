@@ -225,6 +225,16 @@ For Herdr:
 | `even-vertical` | Opens new subagent panes down |
 | `tiled` | Opens new subagent panes to the right |
 
+For Supacode:
+
+| Layout | Supacode behavior |
+|--------|-------------------|
+| `main-vertical` | First subagent pane to the right; subsequent panes stack below in the right column |
+| `main-horizontal` | First subagent pane below; subsequent panes stack to the right in the bottom row |
+| `even-horizontal` | Same as `main-vertical` |
+| `even-vertical` | Same as `main-horizontal` |
+| `tiled` | Same as `main-vertical` |
+
 **Example: wide-screen layout**
 
 ```jsonc
