@@ -127,15 +127,30 @@ function compactAgentRow(
   variant: string | undefined,
   theme: { textMuted: unknown },
 ): JSX.Element {
-  const value = variant ? `${model} (${variant})` : model;
+  const modelParts = splitSidebarModelId(model);
+  const labelWidth = 12;
+  // Right-align label via leading spaces (trailing spaces get stripped by text component)
+  const padLen = Math.max(0, labelWidth - label.length);
+  const paddedLabel = `${' '.repeat(padLen)}${label}`;
+  // Element width = labelWidth + 1 to guarantee a gap before provider text
+  const labelElementWidth = labelWidth + 1;
+  // Truncate long model names to prevent line wrapping in narrow sidebar
+  const MAX_MODEL_LEN = 22;
+  const modelDisplay = modelParts.provider
+    ? `${modelParts.provider}/${modelParts.model}`
+    : modelParts.model;
+  const truncated =
+    modelDisplay.length > MAX_MODEL_LEN
+      ? `${modelDisplay.slice(0, MAX_MODEL_LEN - 1)}…`
+      : modelDisplay;
+  const value = variant ? `${truncated} (${variant})` : truncated;
   return box(
     {
       width: '100%',
       flexDirection: 'row',
-      justifyContent: 'space-between',
     },
     [
-      text({ fg: theme.textMuted, width: 14 }, [label]),
+      text({ fg: theme.textMuted, width: labelElementWidth }, [paddedLabel]),
       text({ fg: theme.textMuted }, [value]),
     ],
   );
