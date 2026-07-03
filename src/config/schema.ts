@@ -263,6 +263,31 @@ export type AcpAgentPermissionMode = z.infer<
 export type AcpAgentConfig = z.infer<typeof AcpAgentConfigSchema>;
 export type AcpAgentsConfig = z.infer<typeof AcpAgentsConfigSchema>;
 
+// Per-provider dynamic model discovery settings (e.g. for LM Studio).
+// Lives under the `slim` namespace so it does not pollute OpenCode's
+// top-level config keys. The discovered model definitions themselves are
+// written to the native `provider.<id>.models` config path.
+export const ProviderModelDiscoveryEntrySchema = z.object({
+  enabled: z.boolean().optional(),
+  // short name → original model key
+  aliases: z.record(z.string(), z.string()).optional(),
+  blacklist: z.array(z.string()).optional(),
+  whitelist: z.array(z.string()).optional(),
+});
+
+export type ProviderModelDiscoveryEntry = z.infer<
+  typeof ProviderModelDiscoveryEntrySchema
+>;
+
+export const ProviderModelDiscoverySchema = z.record(
+  z.string(),
+  ProviderModelDiscoveryEntrySchema,
+);
+
+export type ProviderModelDiscovery = z.infer<
+  typeof ProviderModelDiscoverySchema
+>;
+
 function rejectOrchestratorPromptOnOrchestrator(
   overrides: Record<string, z.infer<typeof AgentOverrideConfigSchema>>,
   ctx: z.RefinementCtx,
@@ -330,6 +355,9 @@ export const PluginConfigSchema = z
     council: CouncilConfigSchema.optional(),
     companion: CompanionConfigSchema.optional(),
     acpAgents: AcpAgentsConfigSchema.optional(),
+    // Dynamic model discovery settings for local providers (LM Studio, etc.).
+    // Keyed by provider id, e.g. `{ "lm-studio": { aliases: {...} } }`.
+    providerModelDiscovery: ProviderModelDiscoverySchema.optional(),
   })
   .superRefine((value, ctx) => {
     if (value.agents) {
