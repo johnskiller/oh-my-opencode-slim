@@ -207,13 +207,29 @@ only the `main-*` layout settings to pane creation directions; exact
 
 For Zellij:
 
-| Layout | Zellij behavior |
-|--------|-----------------|
-| `main-vertical` | Opens new subagent panes to the right |
-| `main-horizontal` | Opens new subagent panes down |
-| `even-horizontal` | Uses Zellij's native pane placement |
-| `even-vertical` | Uses Zellij's native pane placement |
-| `tiled` | Uses Zellij's native pane placement |
+Zellij uses an **anchor pane** layout: the first subagent pane splits from
+the parent in the configured direction (e.g. right). Subsequent subagent
+panes split from the first pane (the anchor) in the perpendicular direction
+(e.g. down), stacking in a column beside the parent. When the anchor pane is
+closed, the next spawn re-anchors from the parent.
+
+```
+┌──────────┬──────────┐
+│          │  1st pane│
+│  parent  ├──────────┤
+│          │  2nd pane│
+│          ├──────────┤
+│          │  3rd pane│
+└──────────┴──────────┘
+```
+
+| Layout | First pane | Subsequent panes |
+|--------|------------|------------------|
+| `main-vertical` | Right of parent | Down from anchor |
+| `main-horizontal` | Below parent | Right from anchor |
+| `even-horizontal` | Uses Zellij's native pane placement | — |
+| `even-vertical` | Uses Zellij's native pane placement | — |
+| `tiled` | Uses Zellij's native pane placement | — |
 
 For Herdr:
 

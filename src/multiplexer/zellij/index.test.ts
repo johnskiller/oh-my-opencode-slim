@@ -55,6 +55,12 @@ function commands(): string[][] {
   return crossSpawnMock.mock.calls.map((call) => call[0] as string[]);
 }
 
+function directionOf(cmd: string[] | undefined): string | undefined {
+  if (!cmd) return undefined;
+  const index = cmd.indexOf('--direction');
+  return index >= 0 ? cmd[index + 1] : undefined;
+}
+
 async function spawnSecondAgentTabPane(
   layout: 'main-vertical' | 'main-horizontal' | 'tiled',
 ): Promise<string[] | undefined> {
@@ -410,25 +416,250 @@ describe('ZellijMultiplexer', () => {
     expect(newPaneCommand).not.toContain('--direction');
   });
 
-  test('main-vertical layout opens agent-tab panes right', async () => {
+  test('main-vertical layout: subsequent agent-tab panes split down from anchor', async () => {
     const newPaneCommand = await spawnSecondAgentTabPane('main-vertical');
     const directionArgIndex = newPaneCommand?.indexOf('--direction') ?? -1;
 
     expect(directionArgIndex).toBeGreaterThanOrEqual(0);
-    expect(newPaneCommand?.[directionArgIndex + 1]).toBe('right');
+    // Second pane splits off the first (anchor) pane in the perpendicular
+    // direction (down for main-vertical) instead of the configured direction.
+    expect(newPaneCommand?.[directionArgIndex + 1]).toBe('down');
   });
 
-  test('main-horizontal layout opens agent-tab panes down', async () => {
+  test('main-horizontal layout: subsequent agent-tab panes split right from anchor', async () => {
     const newPaneCommand = await spawnSecondAgentTabPane('main-horizontal');
     const directionArgIndex = newPaneCommand?.indexOf('--direction') ?? -1;
 
     expect(directionArgIndex).toBeGreaterThanOrEqual(0);
-    expect(newPaneCommand?.[directionArgIndex + 1]).toBe('down');
+    // Second pane splits off the first (anchor) pane in the perpendicular
+    // direction (right for main-horizontal) instead of the configured direction.
+    expect(newPaneCommand?.[directionArgIndex + 1]).toBe('right');
   });
 
   test('tiled layout uses zellij native agent-tab pane placement', async () => {
     const newPaneCommand = await spawnSecondAgentTabPane('tiled');
 
     expect(newPaneCommand).not.toContain('--direction');
+  });
+
+  test('subsequent current-tab panes split from anchor in perpendicular direction', async () => {
+    const { ZellijMultiplexer } = await importFreshZellij();
+    const zellij = new ZellijMultiplexer('main-vertical', 60, 'current-tab');
+
+    let newPaneCount = 0;
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/zellij\n');
+      }
+      if (command.includes('list-panes')) {
+        return createSpawnResult(0, createPaneListJson());
+      }
+      if (command.includes('new-pane')) {
+        newPaneCount++;
+        return createSpawnResult(0, `terminal_${newPaneCount + 1}\n`);
+      }
+      return createSpawnResult();
+    });
+
+    // First subagent — splits from the parent in the configured direction
+    const result1 = await zellij.spawnPane(
+      'session-1',
+      'Worker 1',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result1).toEqual({ success: true, paneId: 'terminal_2' });
+
+    // Second subagent — splits from the anchor (terminal_2) going down
+    const result2 = await zellij.spawnPane(
+      'session-2',
+      'Worker 2',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result2).toEqual({ success: true, paneId: 'terminal_3' });
+
+    // Third subagent — also splits from the anchor (terminal_2) going down
+    const result3 = await zellij.spawnPane(
+      'session-3',
+      'Worker 3',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result3).toEqual({ success: true, paneId: 'terminal_4' });
+
+    const allCommands = commands();
+    const newPaneCommands = allCommands.filter((command) =>
+      command.includes('new-pane'),
+    );
+    expect(newPaneCommands).toHaveLength(3);
+
+    // First pane uses the configured direction (right for main-vertical)
+    expect(directionOf(newPaneCommands[0])).toBe('right');
+    // Subsequent panes use the perpendicular direction (down)
+    expect(directionOf(newPaneCommands[1])).toBe('down');
+    expect(directionOf(newPaneCommands[2])).toBe('down');
+
+    // Each subsequent new-pane is preceded by a focus-pane on the anchor.
+    const focusCommands = allCommands.filter((command) =>
+      command.includes('focus-pane'),
+    );
+    expect(focusCommands).toHaveLength(2);
+    expect(focusCommands[0]).toContain('terminal_2');
+    expect(focusCommands[1]).toContain('terminal_2');
+
+    const secondNewPaneIndex = allCommands.indexOf(newPaneCommands[1]);
+    expect(allCommands[secondNewPaneIndex - 1]).toContain('focus-pane');
+    expect(allCommands[secondNewPaneIndex - 1]).toContain('terminal_2');
+  });
+
+  test('closing anchor pane resets anchor for next spawn', async () => {
+    const { ZellijMultiplexer } = await importFreshZellij();
+    const zellij = new ZellijMultiplexer('main-vertical', 60, 'current-tab');
+
+    let newPaneCount = 0;
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/zellij\n');
+      }
+      if (command.includes('list-panes')) {
+        return createSpawnResult(0, createPaneListJson());
+      }
+      if (command.includes('new-pane')) {
+        newPaneCount++;
+        return createSpawnResult(0, `terminal_${newPaneCount + 1}\n`);
+      }
+      return createSpawnResult();
+    });
+
+    // Spawn first child (becomes the anchor)
+    await zellij.spawnPane('s1', 'Worker 1', 'http://localhost:4096', '/repo');
+    // Close the anchor pane
+    await zellij.closePane('terminal_2');
+    // Next spawn should be treated as a new first child again
+    const result = await zellij.spawnPane(
+      's2',
+      'Worker 2',
+      'http://localhost:4096',
+      '/repo',
+    );
+
+    expect(result).toEqual({ success: true, paneId: 'terminal_3' });
+
+    const newPaneCommands = commands().filter((command) =>
+      command.includes('new-pane'),
+    );
+    expect(newPaneCommands).toHaveLength(2);
+
+    // Second spawn (after anchor reset) uses the configured direction, not
+    // the perpendicular direction it would use if the anchor were still set.
+    expect(directionOf(newPaneCommands[1])).toBe('right');
+
+    // No focus-pane call should be issued (anchor was reset, both spawns are
+    // first children).
+    const focusCommands = commands().filter((command) =>
+      command.includes('focus-pane'),
+    );
+    expect(focusCommands).toHaveLength(0);
+  });
+
+  test('main-horizontal layout: subsequent current-tab panes split right from anchor', async () => {
+    const { ZellijMultiplexer } = await importFreshZellij();
+    const zellij = new ZellijMultiplexer('main-horizontal', 60, 'current-tab');
+
+    let newPaneCount = 0;
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/zellij\n');
+      }
+      if (command.includes('list-panes')) {
+        return createSpawnResult(0, createPaneListJson());
+      }
+      if (command.includes('new-pane')) {
+        newPaneCount++;
+        return createSpawnResult(0, `terminal_${newPaneCount + 1}\n`);
+      }
+      return createSpawnResult();
+    });
+
+    await zellij.spawnPane('s1', 'W1', 'http://localhost:4096', '/repo');
+    await zellij.spawnPane('s2', 'W2', 'http://localhost:4096', '/repo');
+
+    const newPaneCommands = commands().filter((command) =>
+      command.includes('new-pane'),
+    );
+    expect(newPaneCommands).toHaveLength(2);
+
+    // First pane uses the configured direction (down for main-horizontal)
+    expect(directionOf(newPaneCommands[0])).toBe('down');
+    // Second pane uses the perpendicular direction (right)
+    expect(directionOf(newPaneCommands[1])).toBe('right');
+
+    const focusCommands = commands().filter((command) =>
+      command.includes('focus-pane'),
+    );
+    expect(focusCommands).toHaveLength(1);
+    expect(focusCommands[0]).toContain('terminal_2');
+  });
+
+  test('subsequent agent-tab panes split from anchor in perpendicular direction', async () => {
+    const { ZellijMultiplexer } = await importFreshZellij();
+    const zellij = new ZellijMultiplexer('main-vertical', 60, 'agent-tab');
+
+    crossSpawnMock.mockImplementation((command: string[]) => {
+      if (command[0] === 'which') {
+        return createSpawnResult(0, '/usr/bin/zellij\n');
+      }
+      if (command.includes('list-tabs')) {
+        return createSpawnResult(
+          0,
+          JSON.stringify([{ name: 'opencode-agents', tab_id: 5 }]),
+        );
+      }
+      if (command.includes('current-tab-info')) {
+        return createSpawnResult(0, JSON.stringify({ tab_id: 0 }));
+      }
+      if (command.includes('list-panes')) {
+        return createSpawnResult(0, 'PANE ID\nterminal_7\n');
+      }
+      if (command.includes('new-pane')) {
+        return createSpawnResult(0, 'terminal_8\n');
+      }
+      return createSpawnResult();
+    });
+
+    // First subagent reuses the agent tab's default pane (terminal_7) via
+    // runInPane, which becomes the anchor for subsequent panes.
+    const result1 = await zellij.spawnPane(
+      'session-1',
+      'First agent worker',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result1).toEqual({ success: true, paneId: 'terminal_7' });
+
+    // Second subagent creates a new pane splitting off the anchor.
+    const result2 = await zellij.spawnPane(
+      'session-2',
+      'Second agent worker',
+      'http://localhost:4096',
+      '/repo',
+    );
+    expect(result2).toEqual({ success: true, paneId: 'terminal_8' });
+
+    const allCommands = commands();
+    const newPaneCommands = allCommands.filter((command) =>
+      command.includes('new-pane'),
+    );
+    expect(newPaneCommands).toHaveLength(1);
+    // Perpendicular direction (down for main-vertical)
+    expect(directionOf(newPaneCommands[0])).toBe('down');
+
+    // The new-pane must be preceded by a focus-pane on the anchor pane,
+    // because zellij's new-pane always splits the focused pane.
+    const newPaneIndex = allCommands.indexOf(newPaneCommands[0]);
+    const precedingCommand = allCommands[newPaneIndex - 1];
+    expect(precedingCommand).toContain('focus-pane');
+    expect(precedingCommand).toContain('terminal_7');
   });
 });
