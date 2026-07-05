@@ -217,13 +217,29 @@ For Zellij:
 
 For Herdr:
 
-| Layout | Herdr behavior |
-|--------|-----------------|
-| `main-vertical` | Opens new subagent panes to the right |
-| `main-horizontal` | Opens new subagent panes down |
-| `even-horizontal` | Opens new subagent panes to the right |
-| `even-vertical` | Opens new subagent panes down |
-| `tiled` | Opens new subagent panes to the right |
+Herdr uses an **anchor pane** layout: the first subagent pane splits from
+the parent in the configured direction (e.g. right). Subsequent subagent
+panes split from the first pane (the anchor) in the perpendicular direction
+(e.g. down), stacking in a column beside the parent. When the anchor pane is
+closed, the next spawn re-anchors from the parent.
+
+```
+┌──────────┬──────────┐
+│          │  1st pane│
+│  parent  ├──────────┤
+│          │  2nd pane│
+│          ├──────────┤
+│          │  3rd pane│
+└──────────┴──────────┘
+```
+
+| Layout | First pane | Subsequent panes |
+|--------|------------|------------------|
+| `main-vertical` | Right of parent | Down from anchor |
+| `main-horizontal` | Below parent | Right from anchor |
+| `even-horizontal` | Right of parent | Down from anchor |
+| `even-vertical` | Below parent | Right from anchor |
+| `tiled` | Right of parent | Down from anchor |
 
 **Example: wide-screen layout**
 
