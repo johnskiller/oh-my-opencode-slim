@@ -33,6 +33,7 @@ interface SharedSessionState {
   spawningSessions: Set<string>;
   closingSessions: Map<string, Promise<void>>;
   deferredIdleCloses: Set<string>;
+  respawnFailures: Map<string, { count: number; lastFailureAt: number }>;
 }
 
 interface SessionEvent {
@@ -51,6 +52,9 @@ interface SessionEvent {
 
 type CloseReason = 'idle' | 'deleted';
 
+const MAX_RESPAWN_ATTEMPTS = 3;
+const RESPAWN_COOLDOWN_MS = 60_000;
+
 const SHARED_STATE_KEY = Symbol.for(
   'oh-my-opencode-slim.multiplexer-session-manager.state',
 );
@@ -66,6 +70,7 @@ function getSharedState(): SharedSessionState {
     spawningSessions: new Set(),
     closingSessions: new Map(),
     deferredIdleCloses: new Set(),
+    respawnFailures: new Map(),
   };
 
   return globalWithState[SHARED_STATE_KEY];
@@ -78,6 +83,7 @@ export function resetMultiplexerSessionManagerState(): void {
   state.spawningSessions.clear();
   state.closingSessions.clear();
   state.deferredIdleCloses.clear();
+  state.respawnFailures.clear();
 }
 
 /**
@@ -96,6 +102,7 @@ export class MultiplexerSessionManager {
   private spawningSessions: SharedSessionState['spawningSessions'];
   private closingSessions: SharedSessionState['closingSessions'];
   private deferredIdleCloses: SharedSessionState['deferredIdleCloses'];
+  private respawnFailures: SharedSessionState['respawnFailures'];
   private pollInterval?: ReturnType<typeof setInterval>;
   private enabled = false;
 
@@ -110,6 +117,7 @@ export class MultiplexerSessionManager {
     this.spawningSessions = sharedState.spawningSessions;
     this.closingSessions = sharedState.closingSessions;
     this.deferredIdleCloses = sharedState.deferredIdleCloses;
+    this.respawnFailures = sharedState.respawnFailures;
 
     this.directory = ctx.directory;
     const defaultPort = process.env.OPENCODE_PORT ?? '4096';
@@ -317,6 +325,7 @@ export class MultiplexerSessionManager {
     });
 
     this.deferredIdleCloses.delete(sessionId);
+    this.respawnFailures.delete(sessionId);
     await this.closeSession(sessionId, 'deleted');
   }
 
@@ -512,6 +521,24 @@ export class MultiplexerSessionManager {
     const known = this.knownSessions.get(sessionId);
     if (!known) return;
 
+    const failure = this.respawnFailures.get(sessionId);
+    if (failure) {
+      if (Date.now() - failure.lastFailureAt > RESPAWN_COOLDOWN_MS) {
+        this.respawnFailures.delete(sessionId);
+      } else if (failure.count >= MAX_RESPAWN_ATTEMPTS) {
+        log(
+          '[multiplexer-session-manager] respawn skipped; max attempts reached',
+          {
+            instanceId: this.instanceId,
+            sessionId,
+            attempts: failure.count,
+            cooldownMs: RESPAWN_COOLDOWN_MS,
+          },
+        );
+        return;
+      }
+    }
+
     this.spawningSessions.add(sessionId);
 
     try {
@@ -552,7 +579,21 @@ export class MultiplexerSessionManager {
           return { success: false, paneId: undefined };
         });
 
-      if (!paneResult.success || !paneResult.paneId) return;
+      if (!paneResult.success || !paneResult.paneId) {
+        const current = this.respawnFailures.get(sessionId);
+        const count = (current?.count ?? 0) + 1;
+        this.respawnFailures.set(sessionId, {
+          count,
+          lastFailureAt: Date.now(),
+        });
+        log('[multiplexer-session-manager] respawn failed, tracking failure', {
+          instanceId: this.instanceId,
+          sessionId,
+          failureCount: count,
+          maxAttempts: MAX_RESPAWN_ATTEMPTS,
+        });
+        return;
+      }
 
       if (
         !this.knownSessions.has(sessionId) ||
@@ -581,6 +622,7 @@ export class MultiplexerSessionManager {
         ownerInstanceId: this.instanceId,
       });
       this.deferredIdleCloses.delete(sessionId);
+      this.respawnFailures.delete(sessionId);
 
       log('[multiplexer-session-manager] pane respawned on busy', {
         instanceId: this.instanceId,
@@ -654,6 +696,7 @@ export class MultiplexerSessionManager {
     this.spawningSessions.clear();
     this.closingSessions.clear();
     this.deferredIdleCloses.clear();
+    this.respawnFailures.clear();
 
     log('[multiplexer-session-manager] cleanup complete');
   }

@@ -226,6 +226,7 @@
             "tmux",
             "zellij",
             "herdr",
+            "supacode",
             "none"
           ]
         },

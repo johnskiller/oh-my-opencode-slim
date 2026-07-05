@@ -257,6 +257,33 @@ closed, the next spawn re-anchors from the parent.
 | `even-vertical` | Below parent | Right from anchor |
 | `tiled` | Right of parent | Down from anchor |
 
+For Supacode:
+
+Supacode uses an **anchor pane** layout: the first subagent surface splits
+from the parent in the configured direction (e.g. horizontal). Subsequent
+subagent surfaces split from the first surface (the anchor) in the
+perpendicular direction (e.g. vertical), stacking in a column beside the
+parent. When the anchor surface is closed, the next spawn re-anchors from
+the parent.
+
+```
+┌──────────┬──────────┐
+│          │  1st pane│
+│  parent  ├──────────┤
+│          │  2nd pane│
+│          ├──────────┤
+│          │  3rd pane│
+└──────────┴──────────┘
+```
+
+| Layout | First pane | Subsequent panes |
+|--------|------------|------------------|
+| `main-vertical` | Horizontal split from parent | Vertical split from anchor |
+| `main-horizontal` | Vertical split from parent | Horizontal split from anchor |
+| `even-horizontal` | Horizontal split from parent | Vertical split from anchor |
+| `even-vertical` | Vertical split from parent | Horizontal split from anchor |
+| `tiled` | Horizontal split from parent | Vertical split from anchor |
+
 **Example: wide-screen layout**
 
 ```jsonc
